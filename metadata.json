@@ -1,0 +1,6 @@
+{
+  "name": "Burocratese Zero - Decodificatore Civico",
+  "description": "App inclusiva ad altissima accessibilità per decodificare testi burocratici, circolari e giuridici per studenti, docenti e cittadini.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
