@@ -25,12 +25,10 @@ import {
   ArrowRight,
   ShieldCheck,
   RefreshCw,
-  Sun,
-  Moon,
-  VolumeX,
-  Layers,
-  ChevronDown,
-  ChevronUp
+  Key,
+  Settings,
+  ExternalLink,
+  X
 } from 'lucide-react';
 
 interface GlossaryItem {
@@ -81,33 +79,54 @@ export default function App() {
   const [result, setResult] = useState<DecodingResult | null>(null);
   const [history, setHistory] = useState<DecodingResult[]>([]);
   
+  // API Key management state
+  const [apiKey, setApiKey] = useState('');
+  const [showSettingsModal, setShowSettingsModal] = useState(false);
+  const [apiKeyInput, setApiKeyInput] = useState('');
+  
   // Accessibility states
   const [dsaMode, setDsaMode] = useState(false);
-  const [fontSizeLevel, setFontSizeLevel] = useState<number>(0); // -1: small, 0: normal, 1: large, 2: extra large
+  const [fontSizeLevel, setFontSizeLevel] = useState<number>(0);
   
   // TTS states
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [isPaused, setIsPaused] = useState(false);
-  const [activeSpeechSection, setActiveSpeechSection] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [activeTab, setActiveTab] = useState<'input' | 'result' | 'history'>('input');
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
 
-  // Load history from localStorage on mount
+  // Load history and API key from localStorage on mount
   useEffect(() => {
-    const saved = localStorage.getItem('burocratese_zero_history');
-    if (saved) {
+    const savedHistory = localStorage.getItem('burocratese_zero_history');
+    if (savedHistory) {
       try {
-        setHistory(JSON.parse(saved));
+        setHistory(JSON.parse(savedHistory));
       } catch (e) {
         console.error('Failed to load history', e);
       }
     }
+
+    const savedKey = localStorage.getItem('gemini_api_key');
+    if (savedKey) {
+      setApiKey(savedKey);
+      setApiKeyInput(savedKey);
+    } else {
+      // If no key saved and modal hasn't been opened yet, prompt or let user open settings
+      // We can check if it's completely empty
+    }
   }, []);
 
-  // Save history to localStorage
+  const saveApiKey = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = apiKeyInput.trim();
+    setApiKey(trimmed);
+    localStorage.setItem('gemini_api_key', trimmed);
+    setShowSettingsModal(false);
+    setError(null);
+  };
+
   const saveToHistory = (newResult: DecodingResult) => {
     const itemWithMeta = {
       ...newResult,
@@ -115,7 +134,7 @@ export default function App() {
       timestamp: Date.now(),
       originalText: inputText || (selectedImage ? '[Immagine caricata]' : '')
     };
-    const updated = [itemWithMeta, ...history].slice(0, 15); // keep last 15
+    const updated = [itemWithMeta, ...history].slice(0, 15);
     setHistory(updated);
     localStorage.setItem('burocratese_zero_history', JSON.stringify(updated));
   };
@@ -125,7 +144,6 @@ export default function App() {
     localStorage.removeItem('burocratese_zero_history');
   };
 
-  // Handle image upload from camera or file
   const handleImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -144,7 +162,6 @@ export default function App() {
     reader.readAsDataURL(file);
   };
 
-  // Handle document file upload (txt, etc.)
   const handleDocumentUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -175,11 +192,17 @@ export default function App() {
     setError(null);
 
     try {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+      };
+
+      if (apiKey) {
+        headers['x-gemini-api-key'] = apiKey;
+      }
+
       const response = await fetch('/api/decode', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
+        headers,
         body: JSON.stringify({
           text: inputText,
           image: selectedImage,
@@ -190,6 +213,9 @@ export default function App() {
       const data = await response.json();
 
       if (!response.ok) {
+        if (response.status === 401 || (data.error && data.error.includes('Chiave API'))) {
+          setShowSettingsModal(true);
+        }
         throw new Error(data.error || 'Errore durante la comunicazione con il server.');
       }
 
@@ -205,13 +231,11 @@ export default function App() {
     }
   };
 
-  // Text to Speech logic
   const stopSpeech = () => {
     if ('speechSynthesis' in window) {
       window.speechSynthesis.cancel();
       setIsSpeaking(false);
       setIsPaused(false);
-      setActiveSpeechSection(null);
     }
   };
 
@@ -233,7 +257,7 @@ export default function App() {
 
     const utterance = new SpeechSynthesisUtterance(textToSpeak);
     utterance.lang = 'it-IT';
-    utterance.rate = 0.95; // Slightly slower for enhanced clarity & accessibility
+    utterance.rate = 0.95;
 
     utterance.onstart = () => {
       setIsSpeaking(true);
@@ -243,13 +267,11 @@ export default function App() {
     utterance.onend = () => {
       setIsSpeaking(false);
       setIsPaused(false);
-      setActiveSpeechSection(null);
     };
 
     utterance.onerror = () => {
       setIsSpeaking(false);
       setIsPaused(false);
-      setActiveSpeechSection(null);
     };
 
     synth.speak(utterance);
@@ -269,7 +291,6 @@ export default function App() {
     }
   };
 
-  // Copy result to clipboard
   const copyToClipboard = () => {
     if (!result) return;
     const text = `
@@ -293,7 +314,6 @@ ${result.glossary.map(g => `• ${g.term}: ${g.definition}`).join('\n')}
     setTimeout(() => setCopied(false), 2500);
   };
 
-  // Load preset example
   const loadPreset = (presetText: string) => {
     setInputText(presetText);
     setSelectedImage(null);
@@ -301,7 +321,6 @@ ${result.glossary.map(g => `• ${g.term}: ${g.definition}`).join('\n')}
     window.scrollTo({ top: 300, behavior: 'smooth' });
   };
 
-  // Computed font size classes for accessibility
   const getFontSizeClass = () => {
     if (dsaMode) return 'text-[19px] leading-[1.8] tracking-[0.06em]';
     if (fontSizeLevel === -1) return 'text-sm';
@@ -317,7 +336,7 @@ ${result.glossary.map(g => `• ${g.term}: ${g.definition}`).join('\n')}
         : 'bg-slate-50 text-slate-900'
     }`} style={{ fontFamily: dsaMode ? "'Atkinson Hyperlegible', 'Lexend', sans-serif, system-ui" : "inherit" }}>
       
-      {/* Top Banner / Accessibility Quick Bar */}
+      {/* Top Banner / Accessibility & API Key Bar */}
       <header className={`sticky top-0 z-50 backdrop-blur-md border-b transition-colors ${
         dsaMode 
           ? 'bg-[#FAF6EE]/95 border-[#E2D8C5]' 
@@ -343,9 +362,23 @@ ${result.glossary.map(g => `• ${g.term}: ${g.definition}`).join('\n')}
             </div>
           </div>
 
-          {/* Global Accessibility Toolbar */}
+          {/* Global Accessibility & API Key Toolbar */}
           <div className="flex items-center gap-2 flex-wrap">
             
+            {/* API Key Settings Button */}
+            <button
+              onClick={() => setShowSettingsModal(true)}
+              className={`flex items-center gap-1.5 px-3 py-2 rounded-xl font-medium text-xs sm:text-sm transition-all border ${
+                apiKey
+                  ? 'bg-emerald-50 text-emerald-800 border-emerald-300 hover:bg-emerald-100'
+                  : 'bg-amber-50 text-amber-800 border-amber-300 hover:bg-amber-100 animate-pulse'
+              }`}
+              title="Configura la tua chiave API di Gemini"
+            >
+              <Key className="w-4 h-4" />
+              <span>{apiKey ? 'Chiave API Configurata' : 'Inserisci Chiave API'}</span>
+            </button>
+
             {/* DSA Mode Toggle */}
             <button
               onClick={() => setDsaMode(!dsaMode)}
@@ -363,7 +396,7 @@ ${result.glossary.map(g => `• ${g.term}: ${g.definition}`).join('\n')}
             </button>
 
             {/* Font Size Adjusters */}
-            <div className="hidden sm:flex items-center bg-slate-100 dark:bg-slate-800 border border-slate-300 rounded-xl p-0.5">
+            <div className="hidden sm:flex items-center bg-slate-100 border border-slate-300 rounded-xl p-0.5">
               <button
                 onClick={() => setFontSizeLevel(prev => Math.max(-1, prev - 1))}
                 className="px-2.5 py-1 text-xs font-bold hover:bg-slate-200 rounded-lg transition-colors"
@@ -415,6 +448,84 @@ ${result.glossary.map(g => `• ${g.term}: ${g.definition}`).join('\n')}
         </div>
       </header>
 
+      {/* API Key Configuration Modal */}
+      {showSettingsModal && (
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-lg w-full p-6 sm:p-8 shadow-2xl border border-slate-200 space-y-6 relative animate-fadeIn">
+            <button
+              onClick={() => setShowSettingsModal(false)}
+              className="absolute top-5 right-5 text-slate-400 hover:text-slate-700 p-2 rounded-xl hover:bg-slate-100 transition-colors"
+            >
+              <X className="w-5 h-5" />
+            </button>
+
+            <div className="flex items-center gap-3">
+              <div className="w-12 h-12 rounded-2xl bg-indigo-100 text-indigo-600 flex items-center justify-center font-bold">
+                <Key className="w-6 h-6" />
+              </div>
+              <div>
+                <h3 className="text-xl font-extrabold text-slate-900">
+                  Configura la tua Chiave API Gemini
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Inserisci la tua chiave personale per utilizzare l'app ovunque.
+                </p>
+              </div>
+            </div>
+
+            <form onSubmit={saveApiKey} className="space-y-4">
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">
+                  Chiave API (Gemini API Key)
+                </label>
+                <input
+                  type="password"
+                  value={apiKeyInput}
+                  onChange={(e) => setApiKeyInput(e.target.value)}
+                  placeholder="AIzaSy..."
+                  className="w-full p-3.5 rounded-xl border border-slate-300 focus:border-indigo-600 focus:ring-2 focus:ring-indigo-200 outline-none text-sm font-mono"
+                />
+              </div>
+
+              <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 text-xs text-amber-900 space-y-2">
+                <p className="font-bold flex items-center gap-1.5">
+                  <HelpCircle className="w-4 h-4 text-amber-700" />
+                  <span>Come ottenere una chiave gratuita?</span>
+                </p>
+                <p className="leading-relaxed">
+                  Puoi generare una chiave API personale gratuitamente su Google AI Studio in pochi secondi.
+                </p>
+                <a
+                  href="https://aistudio.google.com/app/apikey"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 font-bold text-indigo-700 hover:underline pt-1"
+                >
+                  <span>Ottieni una chiave su Google AI Studio</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+              </div>
+
+              <div className="flex items-center justify-end gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowSettingsModal(false)}
+                  className="px-5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs transition-colors"
+                >
+                  Annulla
+                </button>
+                <button
+                  type="submit"
+                  className="px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow-md transition-colors"
+                >
+                  Salva Chiave
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       {/* Main Content Area */}
       <main className="max-w-5xl mx-auto px-4 py-8">
 
@@ -424,7 +535,7 @@ ${result.glossary.map(g => `• ${g.term}: ${g.definition}`).join('\n')}
             <div className="space-y-3 max-w-2xl">
               <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-700/60 text-indigo-200 text-xs font-medium border border-indigo-500/30">
                 <Sparkles className="w-3.5 h-3.5 text-amber-300 animate-spin" />
-                <span>Powered by Gemini AI Multimodale</span>
+                <span>Decodifica Civica Universale</span>
               </div>
               <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
                 Trasforma il burocratese in un linguaggio chiaro per tutti.

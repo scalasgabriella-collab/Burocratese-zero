@@ -2,7 +2,7 @@ import express from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { createServer as createViteServer } from 'vite';
-import { GoogleGenAI, Type, Schema } from '@google/genai';
+import { GoogleGenAI } from '@google/genai';
 import dotenv from 'dotenv';
 
 dotenv.config();
@@ -13,24 +13,24 @@ const PORT = 3000;
 
 app.use(express.json({ limit: '50mb' }));
 
-// Initialize Gemini AI
-const apiKey = process.env.GEMINI_API_KEY;
-const ai = new GoogleGenAI({ apiKey: apiKey || '' });
-
 // API Endpoint for decoding bureaucratic/legal text
 app.post('/api/decode', async (req, res) => {
   try {
     const { text, image, mimeType } = req.body;
+    const userApiKey = req.headers['x-gemini-api-key'] as string;
+    const apiKey = userApiKey || process.env.GEMINI_API_KEY;
 
     if (!text && !image) {
       return res.status(400).json({ error: 'Inserisci del testo o carica un documento/immagine.' });
     }
 
     if (!apiKey) {
-      return res.status(500).json({ 
-        error: 'Chiave API Gemini non configurata. Configura GEMINI_API_KEY nelle impostazioni.' 
+      return res.status(401).json({ 
+        error: 'Chiave API Gemini non trovata. Inserisci la tua chiave API di Gemini nelle impostazioni dell\'app per continuare.' 
       });
     }
+
+    const ai = new GoogleGenAI({ apiKey });
 
     // Prepare contents for Gemini
     const contents: any[] = [];
@@ -63,7 +63,6 @@ Devi restituire ESATTAMENTE un oggetto JSON valido con la seguente struttura:
 Assicurati che tutto il testo sia estremamente chiaro, privo di parole difficili non spiegate, formattato con cura e utile per chi ha difficoltà di comprensione o DSA.`;
 
     if (image) {
-      // image is base64 string
       const cleanBase64 = image.replace(/^data:image\/[a-z]+;base64,/, '');
       contents.push({
         inlineData: {
@@ -79,7 +78,6 @@ Assicurati che tutto il testo sia estremamente chiaro, privo di parole difficili
 
     contents.push(promptIntro);
 
-    // Use gemini-3.5-flash-lite as requested
     const response = await ai.models.generateContent({
       model: 'gemini-3.5-flash-lite',
       contents: contents,
@@ -96,7 +94,6 @@ Assicurati che tutto il testo sia estremamente chiaro, privo di parole difficili
 
     let parsedResult;
     try {
-      // Clean up markdown code blocks if present
       const cleaned = rawText.replace(/```json/g, '').replace(/```/g, '').trim();
       parsedResult = JSON.parse(cleaned);
     } catch (parseErr) {
